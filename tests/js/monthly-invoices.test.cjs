@@ -5,3 +5,16 @@ test('filters include paid invoices only when requested and enforce finance perm
 test('pending tariffs flagged and sheets contain at most two invoices including odd batches',()=>{const M=setup();M.db.billing.charges[0].tariff_pending=true;const r=M.monthlyInvoiceData('2026-11')[0];assert.equal(r.pending,true);const html=M.monthlyInvoiceSheets([r,r,r],'2026-11');assert.equal((html.match(/class="invoice-paper"/g)||[]).length,2);assert.equal((html.match(/class="monthly-invoice"/g)||[]).length,3);assert.match(html,/Tarif à compléter/);});
 
 test('each invoice includes the school contact footer',()=>{const M=setup(),html=M.monthlyInvoiceHTML(M.monthlyInvoiceData('2026-11')[0],'2026-11');for(const text of ['SHS N° 60 Golf Nord, Guédiawaye, Sénégal','+221 77 707 37 67','77 148 65 02','gardebambinos@gmail.com'])assert.ok(html.includes(text));});
+
+test('December includes earlier unpaid balances without rolling forward paid or future fees',()=>{
+ const M=setup();
+ const december=M.monthlyInvoiceData('2026-12');
+ assert.equal(december.length,1);
+ assert.equal(december[0].lines.length,1);
+ assert.equal(december[0].arrears,20000);
+ assert.equal(december[0].balance,35000);
+ assert.match(M.monthlyInvoiceHTML(december[0],'2026-12'),/Arriérés des mois précédents<\/td><td>20000/);
+ const january=M.monthlyInvoiceData('2027-01');
+ assert.equal(january[0].lines.length,0);
+ assert.equal(january[0].arrears,35000);
+});

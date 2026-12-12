@@ -7,5 +7,10 @@ test('expense view, detail, payment and export use the same filtered data',async
  M.actions['exp-detail']({dataset:{id:'1'}});assert(modal.includes('Justificatif manquant'));assert(modal.includes('15000'));
  M.actions['exp-pay']({dataset:{id:'1'}});assert(modal.includes('BOA'));assert(modal.includes('value="15000"'));
  M.actions['exp-export']();assert.equal(calls.at(-1)[3],'accounting');assert.equal(calls.at(-1)[2][0][7],15000);
+ data.suppliers=[];
+ M.actions['exp-new']();
+ assert.match(modal,/data-exp-form="expense-save"/);
+ assert.match(modal,/data-action="exp-supplier-for-expense"/);
+ assert.match(modal,/type="submit"[^>]*disabled/);
  handlers.change({target:{dataset:{expFilter:'q'},value:'inexistant'}});M.actions['exp-export']();assert.equal(calls.at(-1)[2].length,0);
 });
