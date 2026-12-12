@@ -1,10 +1,10 @@
 (()=>{
 'use strict';
 const M=MT,E=M.esc,B=M.button,labels={tuition:'Scolarité',studies:'Études',canteen:'Cantine',transport:'Transport'};
-let filters={month:'',classId:'',query:'',status:'due'};
+let filters={month:'',classId:'',student:'',status:'due'};
 M.routePermission['monthly-invoices']='finance.view';
 // Use recorded charges rather than generating fees from today's subscriptions.
-M.monthlyInvoiceData=(month,classId='',query='',status='due')=>{
+M.monthlyInvoiceData=(month,classId='',studentId='',status='due')=>{
  if(!M.can('finance.view'))return [];
  const paid=new Map(),groups=new Map();
  for(const r of M.db.billing?.receipts||[])paid.set(r.charge_id,(paid.get(r.charge_id)||0)+Number(r.amount));
@@ -14,7 +14,7 @@ M.monthlyInvoiceData=(month,classId='',query='',status='due')=>{
   const net=Number(c.amount)-Number(c.waiver),received=paid.get(c.id)||0;
   const balance=Math.max(0,net-received),isArrear=c.month<month;
   if(isArrear&&(c.due_date>=month+'-01'||(!balance&&!c.tariff_pending)))continue;
-  const s=students.get(c.student_id);if(!s||(classId&&String(s.classId)!==classId)||!(M.name(s)+' '+s.matricule).toLocaleLowerCase('fr').includes(query.toLocaleLowerCase('fr').trim()))continue;
+  const s=students.get(c.student_id);if(!s||(classId&&String(s.classId)!==classId)||(studentId&&String(s.id)!==String(studentId)))continue;
   if(!groups.has(s.id))groups.set(s.id,{student:s,lines:[],total:0,paid:0,balance:0,arrears:0,pending:false});
   const invoice=groups.get(s.id);
   invoice.balance+=balance;
@@ -38,16 +38,16 @@ M.monthlyInvoiceHTML=(invoice,month)=>{
 M.monthlyInvoiceSheets=(invoices,month)=>{let html='';for(let i=0;i<invoices.length;i+=2)html+=`<section class="invoice-paper">${invoices.slice(i,i+2).map(r=>M.monthlyInvoiceHTML(r,month)).join('')}</section>`;return html;};
 M.views['monthly-invoices']=()=>{
  if(!M.can('finance.view'))return '';
- const months=current(),rows=M.monthlyInvoiceData(filters.month,filters.classId,filters.query,filters.status),pending=rows.filter(r=>r.pending).length;
- return M.heading('Préparer les factures','Une facture par élève avec le solde du mois et les arriérés.',B('Retour aux factures','navigate','arrow-left','data-route="billing"','')+B('Imprimer / PDF','monthly-invoices-print','printer',rows.length?'':'disabled'))+`<form id="monthly-invoice-filters" class="card invoice-filters"><label>Mois<select name="month" required>${months.map(m=>`<option value="${E(m)}" ${m===filters.month?'selected':''}>${E(monthLabel(m))}</option>`).join('')}</select></label><label>Classe<select name="classId"><option value="">Toutes les classes</option>${M.db.classes.map(c=>`<option value="${c.id}" ${String(c.id)===filters.classId?'selected':''}>${E(c.name)}</option>`).join('')}</select></label><label>Élève<input name="query" type="search" placeholder="Nom ou matricule" value="${E(filters.query)}"></label><label>Afficher<select name="status"><option value="due" ${filters.status==='due'?'selected':''}>Restant à payer</option><option value="all" ${filters.status==='all'?'selected':''}>Toutes les factures</option></select></label><button class="btn primary" type="submit">Préparer</button></form><p class="subtitle invoice-count">${rows.length} factures · ${M.money(rows.reduce((n,r)=>n+r.balance,0))} FCFA à régler · A5 paysage, 2 par feuille A4.${pending?` ${pending} tarifs à compléter : ces factures seront exclues de l’impression.`:''}</p><p class="subtitle">Impression : papier A4 portrait, échelle 100 %, sans en-têtes ni pieds de page du navigateur. Choisissez « Enregistrer au format PDF » pour obtenir le fichier à transmettre.</p><div class="invoice-preview">${rows.length?M.monthlyInvoiceSheets(rows,filters.month):M.empty('Aucune facture','Aucune échéance ne correspond à ces filtres.')}</div>`;
+ const months=current(),rows=M.monthlyInvoiceData(filters.month,filters.classId,filters.student,filters.status),pending=rows.filter(r=>r.pending).length;
+ return M.heading('Préparer les factures','Une facture par élève avec le solde du mois et les arriérés.',B('Retour aux factures','navigate','arrow-left','data-route="billing"','')+B('Imprimer / PDF','monthly-invoices-print','printer',rows.length?'':'disabled'))+`<form id="monthly-invoice-filters" class="card invoice-filters"><label>Mois<select name="month" required>${months.map(m=>`<option value="${E(m)}" ${m===filters.month?'selected':''}>${E(monthLabel(m))}</option>`).join('')}</select></label><label>Classe<select name="classId"><option value="">Toutes les classes</option>${M.db.classes.map(c=>`<option value="${c.id}" ${String(c.id)===filters.classId?'selected':''}>${E(c.name)}</option>`).join('')}</select></label><label>Élève<select name="student"><option value="">Tous les élèves</option>${M.db.students.map(s=>`<option value="${E(s.id)}" ${String(s.id)===filters.student?'selected':''}>${E(s.matricule+' · '+M.name(s))}</option>`).join('')}</select></label><label>Afficher<select name="status"><option value="due" ${filters.status==='due'?'selected':''}>Restant à payer</option><option value="all" ${filters.status==='all'?'selected':''}>Toutes les factures</option></select></label><button class="btn primary" type="submit">Préparer</button></form><p class="subtitle invoice-count">${rows.length} factures · ${M.money(rows.reduce((n,r)=>n+r.balance,0))} FCFA à régler · A5 paysage, 2 par feuille A4.${pending?` ${pending} tarifs à compléter : ces factures seront exclues de l’impression.`:''}</p><p class="subtitle">Impression : papier A4 portrait, échelle 100 %, sans en-têtes ni pieds de page du navigateur. Choisissez « Enregistrer au format PDF » pour obtenir le fichier à transmettre.</p><div class="invoice-preview">${rows.length?M.monthlyInvoiceSheets(rows,filters.month):M.empty('Aucune facture','Aucune échéance ne correspond à ces filtres.')}</div>`;
 };
 document.addEventListener('submit',e=>{if(e.target.id!=='monthly-invoice-filters')return;e.preventDefault();filters=Object.fromEntries(new FormData(e.target));M.render();});
 M.actions['monthly-invoices-print']=async()=>{
- if(!M.can('finance.view'))return;current();const rows=M.monthlyInvoiceData(filters.month,filters.classId,filters.query,filters.status).filter(r=>!r.pending);if(!rows.length)return M.notify('Aucune facture prête à imprimer.',true);
+ if(!M.can('finance.view'))return;current();const rows=M.monthlyInvoiceData(filters.month,filters.classId,filters.student,filters.status).filter(r=>!r.pending);if(!rows.length)return M.notify('Aucune facture prête à imprimer.',true);
  const logo=new Image();logo.src=M.brand?.logo||'template/assets/school-logo.jpg';try{await logo.decode();}catch(_){return M.notify('Le logo ne peut pas être chargé. Réessayez avant d’imprimer.',true);}
  document.body.classList.add('printing-monthly-invoices');try{M.print(M.monthlyInvoiceSheets(rows,filters.month));}finally{document.body.classList.remove('printing-monthly-invoices');}
 };
 const billing=M.views.billing;M.views.billing=()=>billing().replace('<div class="heading-actions">','<div class="heading-actions">'+B('Préparer les factures','navigate','file-text','data-route="monthly-invoices"'));
 // Individual invoice links open the same monthly report, filtered to the pupil.
-M.actions.invoice=el=>{if(!M.can('finance.view'))return;const s=M.student(el.dataset.id);if(!s)return;filters.query=s.matricule;filters.classId='';filters.status='all';M.navigate('monthly-invoices');};
+M.actions.invoice=el=>{if(!M.can('finance.view'))return;const s=M.student(el.dataset.id);if(!s)return;filters.student=String(s.id);filters.classId='';filters.status='all';M.navigate('monthly-invoices');};
 })();
