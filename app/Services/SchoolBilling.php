@@ -64,6 +64,11 @@ class SchoolBilling
                 ->where('requests.academic_year_id', $year)->where('requests.status', 'pending')
                 ->select('requests.id', 'requests.receipt_id', 'requests.reason', 'users.name as requester')
                 ->orderBy('requests.id')->get()->all();
+            $data['supplyDeletions'] = DB::table('school_supply_deletion_requests as requests')
+                ->join('users', 'users.id', '=', 'requests.requested_by')
+                ->where('requests.academic_year_id', $year)->where('requests.status', 'pending')
+                ->select('requests.id', 'requests.charge_id', 'requests.reason', 'users.name as requester')
+                ->orderBy('requests.id')->get()->all();
             $data['canApproveDeletion'] = $user->isSchoolAdministrator();
             $data['receipts']=DB::table('school_receipts')->whereIn('charge_id',
                 DB::table('school_charges')->where('academic_year_id', $year)->select('id'))
@@ -74,7 +79,12 @@ class SchoolBilling
         return $data;
     }
     private function currentCharge(int $id,int $year): object {
-        return DB::table('school_charges')->where('id',$id)->where('academic_year_id',$year)->first()??abort(404);
+        $charge = DB::table('school_charges')->where('id',$id)->where('academic_year_id',$year)->first()??abort(404);
+        if ($charge->kind === 'supplies') {
+            abort_if(DB::table('school_supply_deletion_requests')->where('charge_id', $id)->where('status', 'pending')->exists(),
+                422, 'Cette fourniture fait l’objet d’une demande de suppression en attente.');
+        }
+        return $charge;
     }
     public function execute(string $action,array $v,?string $id,User $actor,int $year): int {
         abort_unless($this->enabled($year),422,'La facturation mensuelle n’est pas activée pour cette année.');

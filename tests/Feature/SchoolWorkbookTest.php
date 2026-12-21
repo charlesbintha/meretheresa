@@ -154,4 +154,42 @@ class SchoolWorkbookTest extends TestCase {
         $compressed = $this->getJson($url, ['Accept-Encoding'=>'gzip'])->assertOk()->assertHeader('Content-Encoding','gzip');
         $this->assertSame($compact['payments'], json_decode(gzdecode($compressed->getContent()), true)['payments']);
     }
+
+    public function test_supply_deletion_is_reviewed_unless_admin_and_never_cascades_to_receipts(): void
+    {
+        app(SchoolWorkbookImporter::class)->import($this->manifest());
+        $admin = $this->admin();
+        $role = DB::table('school_roles')->where('name', 'Comptabilité')->value('id');
+        $staff = User::factory()->create(['school_role_id' => $role]);
+        $data = ['studentId'=>DB::table('students')->value('id'), 'amount'=>3000, 'date'=>'2026-12-01'];
+        $create = fn ($name) => $this->command('billing-supplies', $data + ['description'=>$name])->assertOk()->json('recordId');
+        $id = $create('Livres');
+        $this->command('supply-delete', [], DB::table('school_charges')->where('kind','tuition')->value('id'))->assertNotFound();
+        $this->actingAs($staff);
+        $this->command('supply-delete', [], $id)->assertStatus(422);
+        $ask = fn () => $this->command('supply-delete', ['reason'=>'Doublon'], $id)->assertOk()
+            ->assertJsonCount(1, 'state.billing.supplyDeletions')->json('recordId');
+        $request = $ask();
+        $this->assertSame($request, $ask());
+        $this->command('supply-delete-approve', [], $request)->assertForbidden();
+        $pay = fn ($cid) => $this->command('billing-receipt', ['chargeId'=>$cid, 'amount'=>500,
+            'label'=>'Fournitures', 'requestKey'=>(string)\Illuminate\Support\Str::uuid()]);
+        $pay($id)->assertStatus(422);
+        $this->actingAs($admin);
+        $this->command('supply-delete-reject', [], $request)->assertOk();
+        $this->assertDatabaseHas('school_charges', ['id'=>$id]);
+        $this->actingAs($staff);
+        $request = $ask();
+        $this->actingAs($admin);
+        $this->command('supply-delete-approve', [], $request)->assertOk()->assertJsonCount(0,'state.billing.supplyDeletions');
+        $this->assertDatabaseMissing('school_charges', ['id'=>$id]);
+        $direct = $create('Cahiers');
+        $this->command('supply-delete', [], $direct)->assertOk();
+        $this->assertDatabaseMissing('school_charges', ['id'=>$direct]);
+        $this->assertDatabaseHas('school_supply_deletion_requests', ['charge_id'=>$direct,'status'=>'approved','decided_by'=>$admin->id]);
+        $partial = $create('Stylos');
+        $pay($partial)->assertOk();
+        $this->command('supply-delete', [], $partial)->assertStatus(422);
+        $this->assertDatabaseHas('school_receipts', ['charge_id'=>$partial, 'amount'=>500]);
+    }
 }

@@ -212,6 +212,7 @@ class SchoolStore
                 'accounting-entry','accounting-post','accounting-reverse','accounting-prepare','accounting-year','accounting-close','accounting-account','accounting-treasury' => app(SchoolAccounting::class)->execute($action,$v,$id,$actor),
                 'student-profile' => app(SchoolStudentProfiles::class)->edit((int)$id, $this->year(), $v),
                 'staff-profile', 'staff-membership', 'staff-receipt' => app(SchoolStaff::class)->execute($action, $v, $id, $actor, $this->year()),
+                'supply-delete', 'supply-delete-approve', 'supply-delete-reject' => app(SchoolSupplyDeletion::class)->execute($action, $v, (int) $id, $actor, $this->year()),
                 'billing-delete-request', 'billing-delete-approve', 'billing-delete-reject' => app(SchoolReceiptDeletion::class)->execute($action, $v, (int) $id, $actor, $this->year()),
                 'billing-service-stop', 'billing-supplies', 'billing-supplement', 'billing-receipt', 'billing-waiver', 'billing-membership', 'billing-enrollment' => app(SchoolBilling::class)->execute($action, $v, $id, $actor, $this->year()),
                 'account-welcome', 'account', 'account-status', 'account-password', 'role', 'role-delete', 'profile' => app(SchoolAccounts::class)->execute($action, $v, $id, $actor),

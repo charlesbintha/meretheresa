@@ -20,4 +20,17 @@ test('supplies route, form, permission and outstanding list share billing data',
  assert.match(M.form,/studentId.*MAT-1.*amount.*date.*description/s);
  M.db.billing.receipts=[{charge_id:3,amount:3500}];
  assert.match(M.views.supplies(),/Aucune fourniture/);
+ assert.doesNotMatch(M.views.monthly(),/supply-review/);
+ M.db.billing.receipts=[];
+ assert.match(M.views.monthly(),/Demander la suppressionsupply-review/);
+ M.db.billing.supplyDeletions=[{id:2,charge_id:3,reason:'Doublon',requester:'Agent'}];
+ assert.match(M.views.monthly(),/Suppression en attente/);
+ assert.doesNotMatch(M.views.supplies(),/billing-pay/);
+ M.db.billing.canApproveDeletion=true;
+ assert.match(M.views['receipt-deletions'](),/Cahiers.*Doublon.*Examiner/s);
+ M.db.billing.supplyDeletions=[];
+ assert.match(M.views.supplies(),/Supprimersupply-review/);
+ M.actions['supply-review']({dataset:{id:'3'}});
+ assert.match(M.form,/supply-delete-form/);
+ assert.doesNotMatch(M.form,/reason/);
 });
