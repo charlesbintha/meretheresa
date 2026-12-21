@@ -39,7 +39,7 @@ class SchoolApiTest extends TestCase
         $this->actingAs(User::factory()->create())->getJson('/school-api/state')->assertForbidden();
         $this->admin();
         $this->getJson('/school-api/state')->assertOk()->assertJsonCount(288, 'students')->assertJsonCount(84, 'payments');
-        $this->get('/')->assertOk()->assertSee('template/server.js');
+        $this->get('/')->assertOk()->assertSee('template/school-');
     }
 
     public function test_payment_is_atomic_and_idempotent(): void

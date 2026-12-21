@@ -13,9 +13,11 @@ function apply(state){
  if(state.billing)delete state.billing.columns;
  if(!Array.isArray(state.students)||!Number.isInteger(state.revision))throw Error('Données serveur incomplètes.');M.db=state;M.ready=true;if(!M.view.term)M.view.term=String(state.currentTerm||1);for(const k of ['gradeClass','scheduleClass'])if(!M.cls(M.view[k]))M.view[k]=state.classes[0]?.id||0;if(!M.subject(M.view.subject))M.view.subject=state.subjects[0]?.id||0;status('Synchronisé');}
 async function request(path,body,initial){
- let response;try{response=await initial||await fetch('school-api/'+path+'?format=compact',{credentials:'same-origin',headers:{Accept:'application/json','Content-Type':'application/json','X-CSRF-TOKEN':M.$('meta[name="csrf-token"]').content},...(body?{method:'POST',body:JSON.stringify(body)}:{})});}catch(_){throw Error('Serveur inaccessible. Vérifiez la connexion puis réessayez.');}
+ const prefetched=await initial;
+ let response;try{response=prefetched?.response||await fetch('school-api/'+path+'?format=compact',{credentials:'same-origin',headers:{Accept:'application/json','Content-Type':'application/json','X-CSRF-TOKEN':M.$('meta[name="csrf-token"]').content},...(body?{method:'POST',body:JSON.stringify(body)}:{})});}catch(_){throw Error('Serveur inaccessible. Vérifiez la connexion puis réessayez.');}
  if(response.status===401){location.assign(new URL('login',document.baseURI).href);throw Error('Votre session a expiré.');}
- const data=await response.json().catch(()=>{throw Error('Réponse du serveur illisible. Aucun enregistrement confirmé.');});
+ const data=prefetched?prefetched.data:await response.json().catch(()=>{throw Error('Réponse du serveur illisible. Aucun enregistrement confirmé.');});
+ if(!data)throw Error('Réponse du serveur illisible.');
  if(!response.ok){const error=Error(response.status===419?'Session expirée : rechargez la page avant de réessayer.':response.status===409?(data.message||'Un autre changement a été enregistré. Vérifiez votre saisie puis réessayez.'):response.status>=500?'Le serveur n’a pas confirmé l’enregistrement. Réessayez.':Object.values(data.errors||{}).flat().join(' ')||data.message||'Action refusée.');error.status=response.status;throw error;}
  return data;
 }
@@ -60,8 +62,16 @@ M.paymentDate=()=>{const y=M.db.years.find(y=>y.active),today=new Date().toISOSt
 M.$('#main').innerHTML='<div class="empty-state"><h3>Chargement de l’établissement…</h3></div>';
 // All deferred view modules must be registered before navigating to a deep link.
 document.addEventListener('DOMContentLoaded',()=>{
+ performance.mark('school-scripts');
  const initial=window.schoolInitialRequest;
  delete window.schoolInitialRequest;
- request('state',null,initial).then(state=>{apply(state);M.navigate(location.hash.slice(1)||'dashboard');}).catch(error=>{status('Connexion impossible');M.$('#main').innerHTML=`<div class="empty-state"><h3>Chargement impossible</h3><p>${M.esc(error.message)}</p><a class="btn primary" href="/">Réessayer</a></div>`;});
+ request('state',null,initial).then(state=>{
+  performance.mark('school-render');
+  apply(state);
+  M.navigate(location.hash.slice(1)||'dashboard');
+  performance.mark('school-ready');
+  performance.measure('school-display','school-render','school-ready');
+  performance.measure('school-load','school-start','school-ready');
+ }).catch(error=>{status('Connexion impossible');M.$('#main').innerHTML=`<div class="empty-state"><h3>Chargement impossible</h3><p>${M.esc(error.message)}</p><a class="btn primary" href="/">Réessayer</a></div>`;});
 },{once:true});
 })();
