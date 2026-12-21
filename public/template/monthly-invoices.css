@@ -19,3 +19,5 @@
 
 .monthly-invoice .invoice-contact{position:absolute;left:10mm;right:10mm;bottom:8mm;margin-top:0;padding-top:6px}
 .monthly-invoice footer{padding-bottom:15mm}
+/* Four services, supplies and previous balances on one A5. */
+.monthly-invoice:has(tbody tr:nth-child(5)) table :is(td,th){padding-block:2px}

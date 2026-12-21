@@ -1,6 +1,6 @@
 (()=>{
 const M=MT,E=M.esc,B=M.button;
-const labels={registration:'Inscription',supplement:'Tenue / sport supplémentaire',tuition:'Scolarité',studies:'Études',canteen:'Cantine',transport:'Transport',canteen_adhesion:'Adhésion cantine',transport_adhesion:'Adhésion transport'};
+const labels={supplies:'Fournitures',registration:'Inscription',supplement:'Tenue / sport supplémentaire',tuition:'Scolarité',studies:'Études',canteen:'Cantine',transport:'Transport',canteen_adhesion:'Adhésion cantine',transport_adhesion:'Adhésion transport'};
 const enabled=()=>!!M.db.billing?.enabled,charges=()=>M.db.billing?.charges||[],receipts=()=>M.db.billing?.receipts||[],members=()=>M.db.billing?.memberships||[];
 let filter={student:'',kind:'',month:'',alert:''};
 let indexedReceipts,receiptGroups=new Map(),receiptTotals=new Map();
@@ -17,7 +17,7 @@ const selected=()=>charges().filter(c=>(!filter.student||String(c.student_id)===
 M.views.monthly=()=>{
  if(!enabled())return M.heading('Échéances & alertes')+M.empty('Année sans facturation mensuelle','Cette page sera disponible après l’import de l’année 2026–2027.');
  const rows=selected().sort((a,b)=>a.month.localeCompare(b.month)||a.student_id-b.student_id),pg=M.paginate(rows,15);
- return M.heading('Échéances & alertes','Les montants saisis sont conservés. Les remises se valident explicitement.',B('Restes annuels','navigate','report-analytics','data-route="annual-balances"','')+deletionInboxButton())+`<form id="billing-filters" class="card report-filters"><div class="report-filter-grid">${option('student','Élève',studentOptions(),filter.student)}${option('kind','Objet',[['','Tous les objets'],...Object.entries(labels)],filter.kind)}${option('month','Mois',[['','Tous les mois'],...[...new Set(charges().map(c=>c.month))].sort().map(m=>[m,m])],filter.month)}${option('alert','Afficher',[['','Tout'],['partial','Montants incomplets'],['documents','Justificatifs incomplets'],['due','Échéances dues']],filter.alert)}</div><div class="report-filter-actions">${B('Réinitialiser','billing-reset','x','','')}<button type="submit" class="btn primary">Filtrer</button></div></form><div class="card table-card">${M.table(['ÉLÈVE','OBJET / MOIS','TARIF','EXONÉRATION','VERSÉ','SOLDE','SUIVI'],pg.allRows.map(c=>`<tr><td>${M.person(M.student(c.student_id))}</td><td>${E(labels[c.kind])}<small class="billing-sub">${E(c.month)}</small></td><td>${c.tariff_pending?'À confirmer':M.money(c.amount)}</td><td>${M.money(c.waiver)}</td><td>${M.money(paid(c))}</td><td>${M.money(balance(c))}</td><td>${issues(c).map(i=>`<span class="pill ${i==='Justificatif à compléter'||i==='Montant incomplet'?'orange':'blue'}">${E(i)}</span>`).join(' ')}${B('Détails','billing-detail','receipt',`data-id="${c.id}"`,'small')}</td></tr>`),pg.footer)}</div>`;
+ return M.heading('Échéances & alertes','Les montants saisis sont conservés. Les remises se valident explicitement.',B('Fournitures','navigate','receipt','data-route="supplies"','')+B('Restes annuels','navigate','report-analytics','data-route="annual-balances"','')+deletionInboxButton())+`<form id="billing-filters" class="card report-filters"><div class="report-filter-grid">${option('student','Élève',studentOptions(),filter.student)}${option('kind','Objet',[['','Tous les objets'],...Object.entries(labels)],filter.kind)}${option('month','Mois',[['','Tous les mois'],...[...new Set(charges().map(c=>c.month))].sort().map(m=>[m,m])],filter.month)}${option('alert','Afficher',[['','Tout'],['partial','Montants incomplets'],['documents','Justificatifs incomplets'],['due','Échéances dues']],filter.alert)}</div><div class="report-filter-actions">${B('Réinitialiser','billing-reset','x','','')}<button type="submit" class="btn primary">Filtrer</button></div></form><div class="card table-card">${M.table(['ÉLÈVE','OBJET / MOIS','TARIF','EXONÉRATION','VERSÉ','SOLDE','SUIVI'],pg.allRows.map(c=>`<tr><td>${M.person(M.student(c.student_id))}</td><td>${E(labels[c.kind])}${supplyDetail(c)}<small class="billing-sub">${E(c.month)}</small></td><td>${c.tariff_pending?'À confirmer':M.money(c.amount)}</td><td>${M.money(c.waiver)}</td><td>${M.money(paid(c))}</td><td>${M.money(balance(c))}</td><td>${issues(c).map(i=>`<span class="pill ${i==='Justificatif à compléter'||i==='Montant incomplet'?'orange':'blue'}">${E(i)}</span>`).join(' ')}${B('Détails','billing-detail','receipt',`data-id="${c.id}"`,'small')}</td></tr>`),pg.footer)}</div>`;
 };
 M.actions['billing-reset']=()=>{filter={student:'',kind:'',month:'',alert:''};M.view.page=1;M.render();};
 document.addEventListener('submit',e=>{if(e.target.id==='billing-filters'){e.preventDefault();filter=Object.fromEntries(new FormData(e.target));M.view.page=1;M.render();}});
@@ -89,10 +89,10 @@ M.actions['receipt-delete-decide']=el=>{
 
 M.actions['billing-detail']=el=>{
  if(!M.can('finance.view'))return;const c=charges().find(c=>c.id===Number(el.dataset.id));if(!c)return;const rs=chargeReceipts(c);
- M.drawer(`${labels[c.kind]} · ${c.month}`,`<div class="notice">${E(M.name(M.student(c.student_id)))} · ${M.money(c.amount)} FCFA · Reste ${M.money(balance(c))} FCFA</div><p class="subtitle billing-note">${c.waiver?`Exonération : ${M.money(c.waiver)} FCFA — ${E(c.waiver_reason)}`:'Un montant incomplet n’est pas automatiquement considéré comme une exonération.'}</p>${M.table(['ÉLÉMENT','MONTANT','DATE','REÇU',''],rs.map(r=>`<tr><td>${E(r.label)}${r.raw_date?`<small class="billing-sub">Date source : ${E(r.raw_date)}</small>`:''}</td><td>${M.money(r.amount)}</td><td>${E(r.paid_at||'À compléter')}</td><td>${E(r.reference||'À compléter')}</td><td>${receiptActions(r)}</td></tr>`))}${M.can('finance.manage')?`<div class="form-footer">${B('Exonération','billing-waiver-form','pencil',`data-id="${c.id}"`,'')}${B('Ajouter un paiement','billing-pay','plus',`data-id="${c.id}"`)}</div>`:''}`);
+ M.drawer(`${labels[c.kind]} · ${c.month}`,`<div class="notice">${E(M.name(M.student(c.student_id)))} · ${M.money(c.amount)} FCFA · Reste ${M.money(balance(c))} FCFA${supplyDetail(c)}</div><p class="subtitle billing-note">${c.waiver?`Exonération : ${M.money(c.waiver)} FCFA — ${E(c.waiver_reason)}`:'Un montant incomplet n’est pas automatiquement considéré comme une exonération.'}</p>${M.table(['ÉLÉMENT','MONTANT','DATE','REÇU',''],rs.map(r=>`<tr><td>${E(r.label)}${r.raw_date?`<small class="billing-sub">Date source : ${E(r.raw_date)}</small>`:''}</td><td>${M.money(r.amount)}</td><td>${E(r.paid_at||'À compléter')}</td><td>${E(r.reference||'À compléter')}</td><td>${receiptActions(r)}</td></tr>`))}${M.can('finance.manage')?`<div class="form-footer">${B('Exonération','billing-waiver-form','pencil',`data-id="${c.id}"`,'')}${B('Ajouter un paiement','billing-pay','plus',`data-id="${c.id}"`)}</div>`:''}`);
 };
 function receiptForm(c,r={}){
- M.modal(r.id?'Corriger le paiement':'Enregistrer un paiement',wrap('billing-receipt',`<input type="hidden" name="chargeId" value="${c.id}"><input type="hidden" name="requestKey" value="${crypto.randomUUID()}">${r.id?'':`<input type="hidden" name="expectedBalance" value="${balance(c)}">`}${M.selectField('Type de paiement','label',M.options([...new Set([labels[c.kind],...(c.kind==='registration'?['Frais généraux','Tenue / blouse','Sport']:[]),...(r.label?[r.label]:[])])],r.label||labels[c.kind]),'required')}${M.field('Montant FCFA','amount',r.amount??Math.max(1,balance(c)),'number','required min="1" max="10000000"')}${M.field('Date du paiement','date',r.paid_at||'','date',`max="${today()}"`)}${M.field('Référence du reçu','reference',r.reference||'','text','maxlength="191"')}${M.paymentMethodField(r.method||'')}<p class="subtitle full">Une date ou une référence manquante crée une alerte. Le paiement reste enregistré.</p>`,r.id||''));
+ M.modal(r.id?'Corriger le paiement':'Enregistrer un paiement',wrap('billing-receipt',`${c.description?`<div class="notice full">${E(M.name(M.student(c.student_id)))}${supplyDetail(c)}</div>`:''}<input type="hidden" name="chargeId" value="${c.id}"><input type="hidden" name="requestKey" value="${crypto.randomUUID()}">${r.id?'':`<input type="hidden" name="expectedBalance" value="${balance(c)}">`}${M.selectField('Type de paiement','label',M.options([...new Set([labels[c.kind],...(c.kind==='registration'?['Frais généraux','Tenue / blouse','Sport']:[]),...(r.label?[r.label]:[])])],r.label||labels[c.kind]),'required')}${M.field('Montant FCFA','amount',r.amount??Math.max(1,balance(c)),'number','required min="1" max="10000000"')}${M.field('Date du paiement','date',r.paid_at||'','date',`max="${today()}"`)}${M.field('Référence du reçu','reference',r.reference||'','text','maxlength="191"')}${M.paymentMethodField(r.method||'')}<p class="subtitle full">Une date ou une référence manquante crée une alerte. Le paiement reste enregistré.</p>`,r.id||''));
 }
 M.actions['billing-pay']=el=>{if(M.can('finance.manage'))receiptForm(charges().find(c=>c.id===Number(el.dataset.id)));};
 M.actions['billing-edit']=el=>{if(!M.can('finance.manage'))return;const r=receipts().find(r=>r.id===Number(el.dataset.id));receiptForm(charges().find(c=>c.id===r.charge_id),r);};
@@ -120,6 +120,41 @@ M.actions['billing-stop-form']=el=>{
   M.field('Premier mois à ne plus facturer','month',month,'month',`required min="${min}" max="${max}"`)+
   `<p class="subtitle full">${E(M.name(M.student(membership.student_id)))}. Les échéances sans versement sont retirées à partir de ce mois. Les échéances avec versement et les mois antérieurs restent visibles.</p>`,membership.id));
 };
+M.routePermission.supplies='finance.view';
+const supplyDetail=c=>c.description?`<small class="billing-sub" style="white-space:normal;overflow-wrap:anywhere">${E(c.description)} · ${E(M.date(c.due_date))}</small>`:'';
+let supplyStudent='';
+M.views.supplies=()=>{
+ if(!enabled()||!M.can('finance.view'))return M.empty('Fournitures indisponibles','Vérifiez l’année scolaire et les accès.');
+ const manage=M.can('finance.manage');
+ const rows=charges().filter(c=>c.kind==='supplies'&&balance(c)>0&&(!supplyStudent||String(c.student_id)===supplyStudent))
+  .sort((a,b)=>a.due_date.localeCompare(b.due_date)||b.id-a.id);
+ const pg=M.paginate(rows,15);
+ return M.heading('Fournitures à payer',`${rows.length} en attente · ${M.money(rows.reduce((sum,c)=>sum+balance(c),0))} FCFA à régler`,
+  B('Échéances & alertes','navigate','arrow-left','data-route="monthly"','')+
+  (manage?B('Ajouter une fourniture','billing-supplies-form','plus'):''))+
+  `<form id="supplies-filter" class="card report-filters"><div class="report-filter-grid">${option('student','Élève',studentOptions(),supplyStudent)}</div></form>`+
+  (rows.length?`<div class="card table-card">${M.table(['ÉLÈVE','DATE','DESCRIPTION','MONTANT','REMISE','VERSÉ','SOLDE',''],pg.allRows.map(c=>
+   `<tr><td>${M.person(M.student(c.student_id))}</td><td>${E(M.date(c.due_date))}</td>
+   <td style="white-space:normal;overflow-wrap:anywhere;max-width:300px">${E(c.description)}</td>
+   <td>${M.money(c.amount)}</td><td>${M.money(c.waiver)}</td><td>${M.money(paid(c))}</td><td><b>${M.money(balance(c))}</b></td>
+   <td>${B('Détails','billing-detail','receipt',`data-id="${c.id}"`,'small')}${manage?B('Régler','billing-pay','plus',`data-id="${c.id}"`,'small primary'):''}</td></tr>`),pg.footer)}</div>`:
+   M.empty('Aucune fourniture à payer','Les fournitures soldées restent consultables dans Échéances & alertes.'));
+};
+document.addEventListener('change',e=>{
+ if(e.target.matches('#supplies-filter select[name="student"]')){
+  supplyStudent=e.target.value;M.view.page=1;M.render();
+ }
+});
+M.actions['billing-supplies-form']=()=>{
+ const year=activeYear();
+ if(!year||!enabled()||!M.can('finance.manage'))return;
+ const date=today()<year.start?year.start:today()>year.end?year.end:today();
+ M.modal('Ajouter une fourniture',wrap('billing-supplies',
+  M.selectField('Élève','studentId',studentOptions().map(([id,label])=>`<option value="${E(id)}" ${String(id)===supplyStudent?'selected':''}>${E(id?label:'Choisir un élève')}</option>`).join(''),'required')+
+  M.field('Montant FCFA','amount','','number','required min="1" max="1000000"')+
+  M.field('Date de l’échéance','date',date,'date',`required min="${E(year.start)}" max="${E(year.end)}"`)+
+  M.field('Description','description','','text','required maxlength="255" data-full')));
+};
 M.actions['billing-supplement-form']=el=>{
  if(!enabled()||!M.can('finance.manage'))return;
  const year=activeYear();if(!year)return;
@@ -138,7 +173,7 @@ const oldPayment=M.actions['payment-form'];M.actions['payment-form']=el=>{
  const sid=el?.dataset.student||'';
  M.modal('Enregistrer un paiement',`<form id="payment-charge-picker"><div class="form-grid">${option('studentId','Élève',[['','Choisir un élève'],...studentOptions().slice(1)],sid)}${M.selectField('Échéance à régler','chargeId','<option value="">Choisir une échéance</option>','required')}</div><p class="subtitle">Sélectionnez l’élève puis le type et le mois à régler.</p>${M.formFooter('Continuer')}</form>`);
  const form=document.getElementById('payment-charge-picker'),student=form.elements.studentId,charge=form.elements.chargeId;
- const refresh=()=>{const outstanding=charges().filter(c=>String(c.student_id)===student.value&&balance(c)>0);charge.innerHTML='<option value="">'+(student.value&&!outstanding.length?'Aucune échéance restant à régler':'Choisir une échéance')+'</option>'+outstanding.sort((a,b)=>a.month.localeCompare(b.month)||a.kind.localeCompare(b.kind)).map(c=>`<option value="${c.id}">${E(labels[c.kind])} · ${E(c.month)} · Reste ${M.money(balance(c))} FCFA</option>`).join('');charge.disabled=!student.value||!outstanding.length;form.querySelector('[type=submit]').disabled=!student.value||!outstanding.length;form.querySelector('.subtitle').textContent=student.value&&!outstanding.length?'Toutes les échéances de cet élève sont soldées, ou aucune échéance n’est enregistrée.':'Sélectionnez l’élève puis le type et le mois à régler.';};
+ const refresh=()=>{const outstanding=charges().filter(c=>String(c.student_id)===student.value&&balance(c)>0);charge.innerHTML='<option value="">'+(student.value&&!outstanding.length?'Aucune échéance restant à régler':'Choisir une échéance')+'</option>'+outstanding.sort((a,b)=>a.month.localeCompare(b.month)||a.kind.localeCompare(b.kind)).map(c=>`<option value="${c.id}">${E(labels[c.kind])} · ${E(c.description?c.description+" · "+c.due_date:c.month)} · Reste ${M.money(balance(c))} FCFA</option>`).join('');charge.disabled=!student.value||!outstanding.length;form.querySelector('[type=submit]').disabled=!student.value||!outstanding.length;form.querySelector('.subtitle').textContent=student.value&&!outstanding.length?'Toutes les échéances de cet élève sont soldées, ou aucune échéance n’est enregistrée.':'Sélectionnez l’élève puis le type et le mois à régler.';};
  student.required=true;student.addEventListener('change',refresh);refresh();form.addEventListener('submit',event=>{event.preventDefault();const c=charges().find(c=>String(c.id)===charge.value&&String(c.student_id)===student.value&&balance(c)>0);if(c)receiptForm(c);});
 };
 const billingWithInvoices=M.views.billing;

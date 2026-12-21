@@ -1,6 +1,6 @@
 (()=>{
 const M=MT,E=M.esc,B=M.button;
-const labels={registration:'Inscription',supplement:'Tenue supplémentaire',tuition:'Scolarité',studies:'Études',canteen:'Cantine',transport:'Transport',canteen_adhesion:'Adhésion cantine',transport_adhesion:'Adhésion transport'};
+const labels={supplies:'Fournitures',registration:'Inscription',supplement:'Tenue supplémentaire',tuition:'Scolarité',studies:'Études',canteen:'Cantine',transport:'Transport',canteen_adhesion:'Adhésion cantine',transport_adhesion:'Adhésion transport'};
 const show=v=>v?E(v):'<span class="student-missing">À compléter</span>';
 const info=(label,value)=>`<div><dt>${E(label)}</dt><dd>${show(value)}</dd></div>`;
 const panel=(title,body,extra='')=>`<section class="card student-panel ${extra}"><h2>${E(title)}</h2>${body}</section>`;

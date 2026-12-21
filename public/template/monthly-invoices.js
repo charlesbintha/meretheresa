@@ -1,6 +1,6 @@
 (()=>{
 'use strict';
-const M=MT,E=M.esc,B=M.button,labels={tuition:'Scolarité',studies:'Études',canteen:'Cantine',transport:'Transport'};
+const M=MT,E=M.esc,B=M.button,labels={tuition:'Scolarité',studies:'Études',canteen:'Cantine',transport:'Transport',supplies:'Fournitures'};
 let filters={month:'',classId:'',student:'',status:'due'};
 M.routePermission['monthly-invoices']='finance.view';
 // Use recorded charges rather than generating fees from today's subscriptions.
@@ -12,7 +12,8 @@ M.monthlyInvoiceData=(month,classId='',studentId='',status='due')=>{
  for(const c of M.db.billing?.charges||[]){
   if(c.month>month||!labels[c.kind])continue;
   const net=Number(c.amount)-Number(c.waiver),received=paid.get(c.id)||0;
-  const balance=Math.max(0,net-received),isArrear=c.month<month;
+  const balance=Math.max(0,net-received),isArrear=c.month<month&&c.kind!=='supplies';
+  if(c.kind==='supplies'&&!balance)continue;
   if(isArrear&&(c.due_date>=month+'-01'||(!balance&&!c.tariff_pending)))continue;
   const s=students.get(c.student_id);if(!s||(classId&&String(s.classId)!==classId)||(studentId&&String(s.id)!==String(studentId)))continue;
   if(!groups.has(s.id))groups.set(s.id,{student:s,lines:[],total:0,paid:0,balance:0,arrears:0,pending:false});

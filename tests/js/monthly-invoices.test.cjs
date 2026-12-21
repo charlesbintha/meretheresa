@@ -18,3 +18,20 @@ test('December includes earlier unpaid balances without rolling forward paid or 
  assert.equal(january[0].lines.length,0);
  assert.equal(january[0].arrears,35000);
 });
+test('open supplies roll forward separately until paid, never twice or before their month',()=>{
+ const M=setup(),{charges,receipts}=M.db.billing;
+ for(const id of [10,11])charges.push({id,student_id:1,month:'2026-12',kind:'supplies',amount:4000,waiver:500});
+ receipts.push({charge_id:10,amount:1500});
+ const invoice=month=>M.monthlyInvoiceData(month,'','1')[0];
+ assert.equal(invoice('2026-11').balance,20000);
+ const dec=invoice('2026-12');
+ assert.equal(dec.balance,40500);
+ assert.equal(dec.lines.find(l=>l.kind==='supplies').balance,5500);
+ const jan=invoice('2027-01');
+ assert.equal(jan.arrears,35000);
+ assert.equal(jan.balance,40500);
+ assert.match(M.monthlyInvoiceHTML(jan,'2027-01'),/Fournitures/);
+ receipts.push({charge_id:10,amount:2000},{charge_id:11,amount:3500});
+ assert.equal(invoice('2027-01').balance,35000);
+ assert.doesNotMatch(M.monthlyInvoiceHTML(invoice('2026-12'),'2026-12'),/Fournitures/);
+});

@@ -7,7 +7,7 @@ use Illuminate\Validation\Rule;
 
 class SchoolBilling
 {
-    public const LABELS=['registration'=>'Inscription','supplement'=>'Tenue / sport supplémentaire','tuition'=>'Scolarité','studies'=>'Études','canteen'=>'Cantine','transport'=>'Transport','canteen_adhesion'=>'Adhésion cantine','transport_adhesion'=>'Adhésion transport'];
+    public const LABELS=['supplies'=>'Fournitures','registration'=>'Inscription','supplement'=>'Tenue / sport supplémentaire','tuition'=>'Scolarité','studies'=>'Études','canteen'=>'Cantine','transport'=>'Transport','canteen_adhesion'=>'Adhésion cantine','transport_adhesion'=>'Adhésion transport'];
     public const CLASSES=['GARDE','PS','MS','GS','CI','CP','CE1','CE2','CM1','CM2'];
     public static function elementary(string $class): bool {return in_array($class,['CI','CP','CE1','CE2','CM1','CM2'],true);}
     public static function tuition(string $class): int {return $class==='CM2'?16000:(self::elementary($class)?15000:13000);}
@@ -92,16 +92,25 @@ class SchoolBilling
             return (int) $id;
         }
 
-        if ($action === 'billing-supplement') {
+        if (in_array($action, ['billing-supplement', 'billing-supplies'], true)) {
             $v = Validator::make($v, [
                 'studentId' => 'required|integer', 'amount' => 'required|integer|min:1|max:1000000',
                 'date' => 'required|date_format:Y-m-d',
+                'description' => $action === 'billing-supplies' ? 'required|string|max:255' : 'exclude',
             ])->validate();
             $schoolYear = DB::table('academic_years')->find($year);
             abort_unless($v['date'] >= $schoolYear->start_date && $v['date'] <= $schoolYear->end_date,
                 422, 'Choisissez une date de l’année scolaire active.');
             abort_unless(DB::table('enrollments')->where('academic_year_id', $year)->where('student_id', $v['studentId'])
                 ->where('status', 'confirmed')->exists(), 422, 'L’élève doit être inscrit pour cette année.');
+            if ($action === 'billing-supplies') {
+                return DB::table('school_charges')->insertGetId([
+                    'student_id' => $v['studentId'], 'academic_year_id' => $year,
+                    'kind' => 'supplies', 'monthly_unique' => null, 'description' => $v['description'],
+                    'month' => substr($v['date'], 0, 7), 'due_date' => $v['date'], 'amount' => $v['amount'],
+                    'created_at' => now(), 'updated_at' => now(),
+                ]);
+            }
             $charge = $this->charge($v['studentId'], $year, 'supplement', substr($v['date'], 0, 7), 0, $v['date']);
             DB::table('school_charges')->where('id', $charge)->increment('amount', $v['amount'], ['updated_at' => now()]);
             return $charge;
@@ -143,6 +152,13 @@ class SchoolBilling
                 abort_unless(($charge->amount - $charge->waiver - $paid) === (int) $v['expectedBalance'],
                     409, 'Le solde de cette échéance a changé. Rouvrez le formulaire avant de saisir le règlement.');
             }
+            if ($charge->kind === 'supplies') {
+                $otherPayments = DB::table('school_receipts')->where('charge_id', $charge->id)
+                    ->when($id, fn ($query) => $query->where('id', '!=', $id))->sum('amount');
+                abort_if($otherPayments + $v['amount'] > $charge->amount - $charge->waiver, 422,
+                    'Le montant dépasse le solde de cette fourniture.');
+                $v['label'] = self::LABELS['supplies'];
+            }
             $row=['charge_id'=>$charge->id,'amount'=>$v['amount'],'paid_at'=>$v['date']??null,'reference'=>$v['reference']??null,'label'=>$v['label'],'method'=>$v['method']??null,'updated_at'=>now()];
             if ($id) {
                 abort_if(DB::table('school_receipt_deletion_requests')->where('receipt_id', $id)->where('status', 'pending')->exists(),
@@ -155,6 +171,10 @@ class SchoolBilling
         if($action==='billing-waiver'){
             $charge=$this->currentCharge((int)$id,$year);
             $v=Validator::make($v,['amount'=>'required|integer|min:0|max:'.$charge->amount,'reason'=>'required|string|max:500'])->validate();
+            if ($charge->kind === 'supplies') {
+                $paid = DB::table('school_receipts')->where('charge_id', $id)->sum('amount');
+                abort_if($paid + $v['amount'] > $charge->amount, 422, 'La remise dépasse le solde disponible.');
+            }
             DB::table('school_charges')->where('id',$id)->update(['waiver'=>$v['amount'],'waiver_reason'=>$v['reason'],'updated_at'=>now()]);return (int)$id;
         }
         if($action==='billing-membership'){

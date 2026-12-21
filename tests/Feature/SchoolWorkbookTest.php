@@ -115,4 +115,26 @@ class SchoolWorkbookTest extends TestCase {
         $this->command('billing-membership',$v+['monthlyFee'=>9000])->assertOk();
         $this->assertDatabaseHas('school_service_memberships',['zone'=>'HORS ZONE','trip'=>'return','monthly_fee'=>9000]);
     }
+
+    public function test_supplies_are_individually_payable_even_with_the_same_month(): void
+    {
+        app(SchoolWorkbookImporter::class)->import($this->manifest());
+        $this->admin();
+        $data = ['studentId'=>DB::table('students')->value('id'), 'amount'=>3500, 'date'=>'2026-12-10'];
+        $this->command('billing-supplies', $data)->assertStatus(422);
+        foreach (['Cahiers', 'Livres'] as $description) {
+            $this->command('billing-supplies', $data + compact('description'))->assertOk();
+        }
+        $charges = DB::table('school_charges')->where('kind', 'supplies')->where('month', '2026-12')->pluck('id', 'description');
+        $this->assertCount(2, $charges);
+        $pay = fn ($amount) => $this->command('billing-receipt', [
+            'chargeId'=>$charges['Cahiers'], 'amount'=>$amount, 'label'=>'Fournitures',
+            'requestKey'=>(string)\Illuminate\Support\Str::uuid(),
+        ]);
+        $pay(1500)->assertOk();
+        $pay(2001)->assertStatus(422);
+        $pay(2000)->assertOk();
+        $this->assertDatabaseMissing('school_receipts', ['charge_id'=>$charges['Livres']]);
+        $this->getJson('/school-api/state')->assertOk()->assertJsonFragment(['description'=>'Cahiers']);
+    }
 }
