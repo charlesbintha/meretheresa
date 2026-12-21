@@ -15,6 +15,8 @@ test('supplies route, form, permission and outstanding list share billing data',
  assert.match(M.views.monthly(),/Cahiers/);
  assert.doesNotMatch(M.views.supplies(),/billing-pay|billing-supplies-form/);
  manage=true;
+ assert.doesNotMatch(M.views.monthly(),/Voir les fournitures|Ajouter une fourniture/);
+ assert.match(M.views.supplies(),/Ajouter une fourniture/);
  assert.match(M.views.supplies(),/2000 FCFA.*Cahiers.*billing-pay/s);
  M.actions['billing-supplies-form']();
  assert.match(M.form,/studentId.*MAT-1.*amount.*date.*description/s);
