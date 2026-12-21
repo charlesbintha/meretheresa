@@ -137,4 +137,21 @@ class SchoolWorkbookTest extends TestCase {
         $this->assertDatabaseMissing('school_receipts', ['charge_id'=>$charges['Livres']]);
         $this->getJson('/school-api/state')->assertOk()->assertJsonFragment(['description'=>'Cahiers']);
     }
+
+    public function test_compact_state_preserves_billing_rows_and_respects_compression_preferences(): void
+    {
+        app(SchoolWorkbookImporter::class)->import($this->manifest());
+        $this->admin();
+        $normal = $this->getJson('/school-api/state')->assertOk()->json();
+        $url = '/school-api/state?format=compact';
+        $compact = $this->getJson($url, ['Accept-Encoding'=>'gzip;q=0'])->assertOk()->assertHeaderMissing('Content-Encoding')->json();
+        foreach (['charges','receipts'] as $key) {
+            $columns = $compact['billing']['columns'][$key];
+            $rows = array_map(fn ($row) => array_combine($columns, $row), $compact['billing'][$key]);
+            $this->assertSame($normal['billing'][$key], $rows);
+        }
+        DB::table('school_charges')->update(['waiver_reason'=>str_repeat('a', 490)]);
+        $compressed = $this->getJson($url, ['Accept-Encoding'=>'gzip'])->assertOk()->assertHeader('Content-Encoding','gzip');
+        $this->assertSame($compact['payments'], json_decode(gzdecode($compressed->getContent()), true)['payments']);
+    }
 }

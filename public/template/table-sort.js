@@ -12,15 +12,21 @@ function value(s){s=s.trim();if(!s||/^(?:[—–-]$|date à compléter|invalid d
 function compare(a,b,direction){a=value(a);b=value(b);if(a===null||b===null)return a===b?0:a===null?1:-1;return (typeof a==='number'&&typeof b==='number'?a-b:collator.compare(String(a),String(b)))*direction;}
 M.compareListValues=compare;
 const paginate=M.paginate;M.paginate=(rows,size=8)=>{const pg=paginate(rows,size);return {...pg,allRows:rows,footer:pg.footer+`<!--list-page:${M.view.page}:${size}-->`};};
+// Sort raw values across the full result, then build markup only for the visible page.
+M.pageTable=(headers,pg,values,render)=>M.table(headers,pg.allRows,pg.footer,'',null,{values,render});
 const table=M.table;
-M.table=(headers,rows,footer='',empty='',pagination=null)=>{
+M.table=(headers,rows,footer='',empty='',pagination=null,model=null)=>{
  const match=footer.match(/<!--list-page:(\d+):(\d+)-->/);pagination||=match?{page:Number(match[1]),size:Number(match[2])}:null;
  const labels=headers.map(text),key=M.view.route+'|'+labels.join('|');
  const sortable=!['accounting-bilan','accounting-income','accounting-ledger','grades'].includes(M.view.route);
  const state=sortable?states.get(key):null;
  let ordered=rows;
- if(state){const parsed=document.createElement('tbody');ordered=rows.map((html,index)=>{parsed.innerHTML=html;const cell=parsed.firstElementChild?.children[state.column];const preferred=cell?.querySelector('.person-cell b')||cell?.querySelector('b');const sortValue=cell?.dataset.sortValue??(preferred?preferred.textContent:text(cell?.innerHTML||''));const pinned=/^(TOTAL|SOUS-TOTAL)\b/i.test(text(parsed.firstElementChild?.innerHTML||''));return{html,index,sortValue,pinned};}).sort((a,b)=>a.pinned!==b.pinned?(a.pinned?1:-1):a.pinned?a.index-b.index:compare(a.sortValue,b.sortValue,state.direction)||a.index-b.index).map(r=>r.html);}
+ if(state&&model){
+  const keys=rows.map(row=>({row,key:model.values(row,state.column)}));
+  ordered=keys.sort((a,b)=>compare(String(a.key??''),String(b.key??''),state.direction)).map(item=>item.row);
+ }else if(state){const parsed=document.createElement('tbody');ordered=rows.map((html,index)=>{parsed.innerHTML=html;const cell=parsed.firstElementChild?.children[state.column];const preferred=cell?.querySelector('.person-cell b')||cell?.querySelector('b');const sortValue=cell?.dataset.sortValue??(preferred?preferred.textContent:text(cell?.innerHTML||''));const pinned=/^(TOTAL|SOUS-TOTAL)\b/i.test(text(parsed.firstElementChild?.innerHTML||''));return{html,index,sortValue,pinned};}).sort((a,b)=>a.pinned!==b.pinned?(a.pinned?1:-1):a.pinned?a.index-b.index:compare(a.sortValue,b.sortValue,state.direction)||a.index-b.index).map(r=>r.html);}
  if(pagination)ordered=ordered.slice((pagination.page-1)*pagination.size,pagination.page*pagination.size);
+ if(model)ordered=ordered.map(model.render);
  const decorated=headers.map((header,i)=>{
   if(!sortable||!labels[i]||/<input|<select/i.test(header)||/^(actions?|décision|reçu|facture)$/i.test(labels[i]))return header;
   const active=state?.column===i;return `<button type="button" class="list-sort" data-action="list-sort" data-key="${M.esc(key)}" data-column="${i}" aria-label="Trier par ${M.esc(labels[i])}, ${active&&state.direction===1?'ordre décroissant':'ordre croissant'}">${M.esc(labels[i])}<span aria-hidden="true">${active?(state.direction===1?'↑':'↓'):'↕'}</span></button>`;

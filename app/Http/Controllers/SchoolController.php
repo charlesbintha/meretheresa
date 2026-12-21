@@ -15,11 +15,44 @@ class SchoolController extends Controller
 
     public function state(Request $r, SchoolStore $store)
     {
-        return DB::transaction(function () use ($r, $store) {
-            // Consistent read snapshot; readers must not acquire the global write lock.
+        $state = DB::transaction(fn () => $store->state($r->user()->id));
 
-            return response()->json($store->state($r->user()->id))->header('Cache-Control', 'no-store, private');
-        });
+        return $this->schoolResponse($r, $state);
+    }
+
+    // Keep the ordinary JSON API available to older clients.
+    private function schoolResponse(Request $request, array $payload)
+    {
+        if ($request->query('format') === 'compact') {
+            $state = &$payload;
+            if (isset($payload['state'])) {
+                $state = &$payload['state'];
+            }
+            foreach (['charges', 'receipts'] as $key) {
+                $rows = $state['billing'][$key] ?? [];
+                if ($rows) {
+                    // Each list comes from a fixed SQL projection, in the same order for every row.
+                    $state['billing']['columns'][$key] = array_keys($rows[0]);
+                    $state['billing'][$key] = array_map('array_values', $rows);
+                }
+            }
+        }
+
+        $response = response()->json($payload, 200, [
+            'Cache-Control' => 'no-store, private', 'Vary' => 'Accept-Encoding',
+        ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        if (!isset($payload['csrfToken']) && function_exists('gzencode') && !ini_get('zlib.output_compression')
+            && \Symfony\Component\HttpFoundation\AcceptHeader::fromString($request->header('Accept-Encoding'))->get('gzip')?->getQuality() > 0 && strlen($response->getContent()) > 16384) {
+            $compressed = gzencode($response->getContent(), 3);
+            if ($compressed !== false) {
+                return response($compressed, 200, [
+                    'Content-Type' => 'application/json', 'Content-Encoding' => 'gzip',
+                    'Cache-Control' => 'no-store, private', 'Vary' => 'Accept-Encoding',
+                ]);
+            }
+        }
+
+        return $response;
     }
 
     public function command(Request $r, SchoolStore $store)
@@ -39,6 +72,6 @@ class SchoolController extends Controller
             $result['csrfToken'] = $r->session()->token();
         }
 
-        return response()->json($result)->header('Cache-Control', 'no-store, private');
+        return $this->schoolResponse($r, $result);
     }
 }

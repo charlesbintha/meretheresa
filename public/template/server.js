@@ -2,9 +2,18 @@
 'use strict';
 const M=MT,A=M.actions;let busy=false;
 const status=text=>{M.$('#save-status').textContent=text;};
-function apply(state){if(!Array.isArray(state.students)||!Number.isInteger(state.revision))throw Error('Données serveur incomplètes.');M.db=state;M.ready=true;if(!M.view.term)M.view.term=String(state.currentTerm||1);for(const k of ['gradeClass','scheduleClass'])if(!M.cls(M.view[k]))M.view[k]=state.classes[0]?.id||0;if(!M.subject(M.view.subject))M.view.subject=state.subjects[0]?.id||0;status('Synchronisé');}
-async function request(path,body){
- let response;try{response=await fetch('school-api/'+path,{credentials:'same-origin',headers:{Accept:'application/json','Content-Type':'application/json','X-CSRF-TOKEN':M.$('meta[name="csrf-token"]').content},...(body?{method:'POST',body:JSON.stringify(body)}:{})});}catch(_){throw Error('Serveur inaccessible. Vérifiez la connexion puis réessayez.');}
+function apply(state){
+ for(const [key,columns] of Object.entries(state.billing?.columns||{})){
+  state.billing[key]=state.billing[key].map(values=>{
+   const row={};
+   for(let i=0;i<columns.length;i++)row[columns[i]]=values[i];
+   return row;
+  });
+ }
+ if(state.billing)delete state.billing.columns;
+ if(!Array.isArray(state.students)||!Number.isInteger(state.revision))throw Error('Données serveur incomplètes.');M.db=state;M.ready=true;if(!M.view.term)M.view.term=String(state.currentTerm||1);for(const k of ['gradeClass','scheduleClass'])if(!M.cls(M.view[k]))M.view[k]=state.classes[0]?.id||0;if(!M.subject(M.view.subject))M.view.subject=state.subjects[0]?.id||0;status('Synchronisé');}
+async function request(path,body,initial){
+ let response;try{response=await initial||await fetch('school-api/'+path+'?format=compact',{credentials:'same-origin',headers:{Accept:'application/json','Content-Type':'application/json','X-CSRF-TOKEN':M.$('meta[name="csrf-token"]').content},...(body?{method:'POST',body:JSON.stringify(body)}:{})});}catch(_){throw Error('Serveur inaccessible. Vérifiez la connexion puis réessayez.');}
  if(response.status===401){location.assign(new URL('login',document.baseURI).href);throw Error('Votre session a expiré.');}
  const data=await response.json().catch(()=>{throw Error('Réponse du serveur illisible. Aucun enregistrement confirmé.');});
  if(!response.ok){const error=Error(response.status===419?'Session expirée : rechargez la page avant de réessayer.':response.status===409?(data.message||'Un autre changement a été enregistré. Vérifiez votre saisie puis réessayez.'):response.status>=500?'Le serveur n’a pas confirmé l’enregistrement. Réessayez.':Object.values(data.errors||{}).flat().join(' ')||data.message||'Action refusée.');error.status=response.status;throw error;}
@@ -27,14 +36,32 @@ A['save-grades']=async()=>{
  await run('grades',{classId:M.view.gradeClass,subjectId:M.view.subject,term:Number(M.view.term),rows:[...rows.values()]});
 };
 A.reset=A['reset-confirm']=()=>M.notify('Le remplacement des données s’effectue uniquement depuis le serveur.',true);
-M.totalDue=s=>M.db.tuitions.filter(t=>t.studentId===s.id).reduce((n,t)=>n+t.total,0);
-M.paid=s=>M.db.tuitions.filter(t=>t.studentId===s.id).reduce((n,t)=>n+t.paid,0);
-M.balance=s=>M.db.tuitions.filter(t=>t.studentId===s.id).reduce((n,t)=>n+t.balance,0);
+let tuitionRows,totals;
+function studentTotals(student){
+ if(tuitionRows!==M.db.tuitions){
+  tuitionRows=M.db.tuitions;
+  totals=new Map();
+  for(const t of tuitionRows){
+   const row=totals.get(t.studentId)||{total:0,paid:0,balance:0};
+   row.total+=Number(t.total);row.paid+=Number(t.paid);row.balance+=Number(t.balance);
+   totals.set(t.studentId,row);
+  }
+ }
+ return totals.get(student.id);
+}
+M.totalDue=s=>studentTotals(s)?.total||0;
+M.paid=s=>studentTotals(s)?.paid||0;
+M.balance=s=>studentTotals(s)?.balance||0;
 M.grade=(sid,subject,kind,term=M.view.term)=>M.db.grades[`${sid}-${subject}-${term}-${kind}`]??'';
 M.average=(sid,subject)=>{const a=M.grade(sid,subject,'test'),b=M.grade(sid,subject,'exam');return a===''||b===''?null:(a+b*2)/3;};
 M.generalAverage=sid=>{const subjects=M.db.subjects;if(!subjects.length)return null;const scores=subjects.map(s=>M.average(sid,s.id));if(scores.some(s=>s===null))return null;return subjects.reduce((sum,s,i)=>sum+scores[i]*s.coefficient,0)/subjects.reduce((sum,s)=>sum+s.coefficient,0);};
 M.score=value=>value===null?'—':Number(value).toFixed(2);
 M.paymentDate=()=>{const y=M.db.years.find(y=>y.active),today=new Date().toISOString().slice(0,10);return y?today<y.start?y.start:today>y.end?y.end:today:today;};
 M.$('#main').innerHTML='<div class="empty-state"><h3>Chargement de l’établissement…</h3></div>';
-request('state').then(state=>{apply(state);M.navigate(location.hash.slice(1)||'dashboard');}).catch(error=>{status('Connexion impossible');M.$('#main').innerHTML=`<div class="empty-state"><h3>Chargement impossible</h3><p>${M.esc(error.message)}</p><a class="btn primary" href="/">Réessayer</a></div>`;});
+// All deferred view modules must be registered before navigating to a deep link.
+document.addEventListener('DOMContentLoaded',()=>{
+ const initial=window.schoolInitialRequest;
+ delete window.schoolInitialRequest;
+ request('state',null,initial).then(state=>{apply(state);M.navigate(location.hash.slice(1)||'dashboard');}).catch(error=>{status('Connexion impossible');M.$('#main').innerHTML=`<div class="empty-state"><h3>Chargement impossible</h3><p>${M.esc(error.message)}</p><a class="btn primary" href="/">Réessayer</a></div>`;});
+},{once:true});
 })();

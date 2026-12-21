@@ -55,7 +55,9 @@ class SchoolBilling
     public function state(int $year,User $user): array {
         $data=['enabled'=>$this->enabled($year),'charges'=>[],'receipts'=>[],'memberships'=>[]];if(!$data['enabled'])return $data;
         if($user->canSchool('finance.view')){
-            $data['charges']=DB::table('school_charges')->where('academic_year_id',$year)->get()->map(fn($r)=>(array)$r)->all();
+            $data['charges']=DB::table('school_charges')->where('academic_year_id',$year)
+                ->get(['id','student_id','kind','month','due_date','amount','waiver','waiver_reason','tariff_pending','description'])
+                ->map(fn($r)=>(array)$r)->all();
             $data['deletionRequests'] = DB::table('school_receipt_deletion_requests as requests')
                 ->join('school_receipts as receipts', 'receipts.id', '=', 'requests.receipt_id')
                 ->join('users', 'users.id', '=', 'requests.requested_by')
@@ -63,7 +65,10 @@ class SchoolBilling
                 ->select('requests.id', 'requests.receipt_id', 'requests.reason', 'users.name as requester')
                 ->orderBy('requests.id')->get()->all();
             $data['canApproveDeletion'] = $user->isSchoolAdministrator();
-            $data['receipts']=DB::table('school_receipts')->whereIn('charge_id',array_column($data['charges'],'id'))->get()->map(fn($r)=>(array)$r)->all();
+            $data['receipts']=DB::table('school_receipts')->whereIn('charge_id',
+                DB::table('school_charges')->where('academic_year_id', $year)->select('id'))
+                ->get(['id','charge_id','amount','paid_at','reference','label','method','raw_date'])
+                ->map(fn($r)=>(array)$r)->all();
         }
         if($user->canSchool('services.view')||$user->canSchool('finance.view'))$data['memberships']=DB::table('school_service_memberships')->where('academic_year_id',$year)->get()->map(fn($r)=>(array)$r)->all();
         return $data;

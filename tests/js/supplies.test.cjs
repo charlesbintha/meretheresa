@@ -9,7 +9,7 @@ test('supplies route, form, permission and outstanding list share billing data',
   student:()=>pupil,name:s=>s.name,person:s=>s.name,esc:String,date:String,money:String,
   heading:(title,sub,buttons)=>title+sub+buttons,button:(title,action)=>title+action,
   field:(label,name)=>name,selectField:(label,name,options)=>name+options,formFooter:()=>'',modal:(title,body)=>M.form=body,
-  paginate:allRows=>({allRows,footer:''}),table:(headers,rows)=>rows.join(''),empty:title=>title};
+  pageTable:(headers,pg,keys,render)=>pg.allRows.map(render).join(""),paginate:allRows=>({allRows,footer:''}),table:(headers,rows)=>rows.join(''),empty:title=>title};
  vm.runInNewContext(fs.readFileSync('public/template/billing.js','utf8'),{MT:M,document:{addEventListener(){}}});
  assert.match(M.views.monthly(),/Fournituresnavigate/);
  assert.match(M.views.monthly(),/Cahiers/);
